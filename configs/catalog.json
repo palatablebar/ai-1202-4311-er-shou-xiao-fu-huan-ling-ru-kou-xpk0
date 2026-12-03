@@ -1,0 +1,33 @@
+{
+  "fields": {
+    "allocation": {
+      "kind": "text"
+    },
+    "arm": {
+      "kind": "text"
+    },
+    "campaign": {
+      "kind": "text"
+    },
+    "fail_limit": {
+      "kind": "real",
+      "max": 1000000,
+      "min": 0
+    },
+    "grades": {
+      "kind": "words"
+    },
+    "min_events": {
+      "kind": "integer",
+      "max": 4102444800,
+      "min": 0
+    },
+    "weight": {
+      "kind": "integer",
+      "max": 4102444800,
+      "min": 0
+    }
+  },
+  "market": "school",
+  "title": "二手校服换领入口"
+}
