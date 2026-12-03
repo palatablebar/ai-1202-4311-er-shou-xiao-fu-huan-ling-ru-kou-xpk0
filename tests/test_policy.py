@@ -7,9 +7,30 @@ from uniformswap.household_buckets.service import decide
 from uniformswap.handover_health.service import snapshot
 from uniformswap.primitives import Problem, RequestFrame
 from tests import Workspace
+from tests.test_recall import make_row
 
 
 class TestDecision(Workspace):
+    def split_catalog(self, *, direct_weight=1000, fitting_weight=9000,
+                      batch='split-feed', grades=('jr',)):
+        rows = [
+            make_row('pair-direct', arm='direct', weight=direct_weight, grades=grades),
+            make_row('pair-fitting', arm='fitting', weight=fitting_weight, grades=grades),
+        ]
+        self.desk.stage({'batch': batch, 'rows': rows})
+        self.desk.release({'batch': batch, 'expected': 0,
+                           'aliases': self.case['aliases'], 'at': self.at})
+
+    def lookup_decisions(self, request=None):
+        body = request or {**self.case['normal'], 'request': 'split-query',
+                           'query': '校服 换领'}
+        with self.desk.store.transaction() as tx:
+            edition = head(tx)
+            live = snapshot(tx, edition, body['at'])
+        frame = RequestFrame.read(body, self.reader)
+        terms = prepare(frame, edition)
+        supply = retrieve(terms, edition, frame, live)
+        return decide(supply, live, frame, terms), supply
     def choose(self, *, facts=None, altered=None, at=None):
         with self.desk.store.transaction() as tx:
             edition=head(tx)
@@ -73,3 +94,66 @@ class TestDecision(Workspace):
         result=self.desk.lookup(request,self.reader)
         self.assertEqual(result['rows'],[])
         self.assertEqual(result['metrics']['considered'],0)
+
+    def test_reweighted_catalog_pauses_the_whole_split(self):
+        # New edition changes the mix: 8000+1500 != 10000, neither arm may issue.
+        self.split_catalog(direct_weight=8000, fitting_weight=1500, batch='reweighted')
+        choices, supply = self.lookup_decisions()
+        self.assertEqual(choices.allowed, ())
+        reasons = {entry.reason for entry in choices.withheld}
+        self.assertEqual(reasons, {'ALLOCATION_NOT_CONSERVED'})
+        self.assertEqual(len(choices.withheld), len(supply.hits))
+        result = self.desk.lookup({**self.case['normal'], 'request': 'paused',
+                                   'query': '校服 换领'}, self.reader)
+        self.assertEqual(result['status'], 'insufficient_evidence')
+        self.assertEqual(result['filters'], {'ALLOCATION_NOT_CONSERVED': 2})
+
+    def test_breaker_open_falls_back_to_same_group_direct_arm(self):
+        self.split_catalog()
+        for event in (
+            {'event': 'view-1', 'kind': 'exposure', 'target': 'pair-fitting', 'revision': 1,
+             'at': self.at - 30, 'data': {'arm': 'fitting', 'receipt': 'h-1', 'propensity': 0.9}},
+            {'event': 'view-2', 'kind': 'exposure', 'target': 'pair-fitting', 'revision': 1,
+             'at': self.at - 29, 'data': {'arm': 'fitting', 'receipt': 'h-2', 'propensity': 0.9}},
+            {'event': 'out-1', 'kind': 'outcome', 'target': 'pair-fitting', 'revision': 1,
+             'at': self.at - 20, 'data': {'receipt': 'h-1', 'success': False}},
+            {'event': 'out-2', 'kind': 'outcome', 'target': 'pair-fitting', 'revision': 1,
+             'at': self.at - 19, 'data': {'receipt': 'h-2', 'success': False}},
+        ):
+            self.desk.update(event)
+        choices, _ = self.lookup_decisions()
+        self.assertEqual(len(choices.allowed), 1)
+        chosen = choices.allowed[0]
+        self.assertEqual(chosen.reason, 'HANDOVER_BREAKER_OPEN')
+        self.assertEqual(chosen.details['active_route'], 'direct')
+        self.assertEqual(chosen.hit.row['key'], 'pair-direct')
+        self.assertIn('HANDOVER_BREAKER_OPEN', {entry.reason for entry in choices.withheld})
+
+    def test_completed_pair_still_issues_exactly_one_channel(self):
+        # Fitting arm has no shared vocabulary and is filled by pair completion.
+        self.split_catalog()
+        choices, supply = self.lookup_decisions()
+        recalled = {hit.row['key'] for hit in supply.hits}
+        self.assertEqual(recalled, {'pair-direct', 'pair-fitting'})
+        self.assertEqual(len(choices.allowed), 1)
+        self.assertEqual(len(choices.withheld), 1)
+        chosen = choices.allowed[0]
+        self.assertIn(chosen.details['active_route'], ('direct', 'fitting'))
+
+    def test_stratum_mismatch_leaves_split_incomplete(self):
+        self.install_catalog()
+        self.install_observations()
+        choices, _ = self.choose(facts={**self.case['normal']['facts'], **{'grade': 'sr'}})
+        reasons = {entry.reason for entry in choices.withheld}
+        self.assertIn('EXPERIMENT_PAIR_INCOMPLETE', reasons)
+
+    def test_other_campaign_hold_pauses_the_whole_split(self):
+        self.split_catalog()
+        body = {**self.case['normal'], 'request': 'other-campaign',
+                'query': '校服 换领',
+                'facts': {**self.case['normal']['facts'], 'prior_campaign': 'summer-drive'}}
+        choices, supply = self.lookup_decisions(body)
+        self.assertEqual(choices.allowed, ())
+        self.assertEqual({entry.reason for entry in choices.withheld},
+                         {'OTHER_CAMPAIGN_HOLD'})
+        self.assertEqual(len(choices.withheld), len(supply.hits))

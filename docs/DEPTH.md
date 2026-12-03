@@ -28,5 +28,10 @@
 | TRAP-50 | 两条召回路径分数级差过大 | 采用秩融合，缩放后排序一致 | `src/uniformswap/garment_lookup/postings.py` | `tests/test_recall.py::TestRecall::test_rank_fusion_is_invariant_under_channel_scaling` |
 | TRAP-53 | 同批次其余请求有不同长度 | 按请求独立构造和裁决候选 | `src/uniformswap/entry_slip/service.py` | `tests/test_receipt.py::TestReceipt::test_mixed_batch_matches_single_request` |
 | TRAP-54 | 词典更新时旧检索条目被复用 | 联动更新各阶段版本与输入指纹 | `src/uniformswap/swap_launches/service.py` | `tests/test_receipt.py::TestReceipt::test_revision_invalidates_every_stage_and_returns_from_new_process` |
+| TRAP-57 | 文本只召回直领或量身一侧 | 按当版目录补同活动、同分流组且本家庭可办的另一侧，补臂以零文本分走 `pair` 通道 | `src/uniformswap/garment_lookup/pairing.py` | `tests/test_recall.py::TestRecall::test_one_sided_recall_is_completed_from_current_catalog` |
+| TRAP-58 | 多分流组中一侧词面分过强带偏整组 | 按双臂融合分之和对整组排序，组内再按单臂分排序 | `src/uniformswap/garment_lookup/pairing.py` | `tests/test_recall.py::TestRecall::test_group_ranking_uses_combined_pair_evidence` |
+| TRAP-59 | 两侧都命中才成组会漏掉更贴合问法的组 | 域分通道只强化已有文本证据的臂，缺臂由配对阶段补齐而非要求双命中 | `src/uniformswap/garment_lookup/postings.py` | `tests/test_recall.py::TestRecall::test_end_to_end_single_arm_query_still_returns_one_channel` |
+| TRAP-60 | 目录改版后双臂配比对不齐全量 | 权重之和不为 10000 时整组暂停签发，两侧都判 `ALLOCATION_NOT_CONSERVED` | `src/uniformswap/household_buckets/buckets_rules.py` | `tests/test_policy.py::TestDecision::test_reweighted_catalog_pauses_the_whole_split` |
+| TRAP-61 | 量身交接熔断后误放其他组通道 | 仅退到同活动同分流组仍可办的直领臂，量身臂记 `HANDOVER_BREAKER_OPEN` | `src/uniformswap/household_buckets/buckets_rules.py` | `tests/test_policy.py::TestDecision::test_breaker_open_falls_back_to_same_group_direct_arm` |
 
 变动的完整示例在 `sample_data/wardrobe-offers.json`。依次执行登记、发布、正常查询、线上事件、退化查询、增量发布及回滚，由 `demo` 在独立台账重放。

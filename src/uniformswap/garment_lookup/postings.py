@@ -118,12 +118,8 @@ def domain_lane(postings, intent, candidates):
         variants[signature].append((route,campaign['arm'],campaign['weight']))
     compatible = {}
     for _, arms in sorted(variants.items()):
-        declared = {arm for _,arm,_ in arms}
-        if len(declared) != 2:
-            continue
-        band = {arm:{weight for _,name,weight in arms if name == arm} for arm in declared}
-        if any(len(values) != 1 for values in band.values()) or sum(next(iter(value)) for value in band.values()) != 10000:
-            continue
+        # Domain evidence only strengthens arms that already carry text
+        # evidence; the partner arm is completed separately from the catalog.
         for route, _, weight in arms:
             compatible[route] = 1 + min(weight,10_000-weight)/10_000
     return compatible

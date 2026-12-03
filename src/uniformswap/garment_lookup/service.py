@@ -1,5 +1,6 @@
 from functools import lru_cache
 from .contracts import Hit, Retrieval, visible_listing
+from .pairing import complete_pairs
 from .postings import Postings, domain_lane, rank_fuse
 from ..primitives import Problem, decode, stable
 
@@ -29,7 +30,10 @@ def retrieve(intent, edition, frame, live):
     versions = {intent.edition,edition.number,live.edition}
     if len(versions)!=1 or intent.stamp!=edition.stamp:
         raise Problem('RETRIEVAL_VERSION_CHANGED',status=409)
-    rows = [edition.rows[name] for name in sorted(edition.rows)
-            if visible_listing(edition.rows[name],frame.actor,frame.at,live.states.get(name))]
-    found,sizes = collect_hits(rows,intent,edition,max(16,frame.size*4))
-    return Retrieval(edition.number,edition.stamp,found,len(rows),sizes)
+    visible_rows = [row for name,row in sorted(edition.rows.items())
+                    if visible_listing(row,frame.actor,frame.at,live.states.get(name))]
+    found,sizes = collect_hits(visible_rows,intent,edition,max(16,frame.size*4))
+    finished,filled,group_trace = complete_pairs(found,{row['key']:row for row in visible_rows},
+                                                 intent.facts,edition.number)
+    sizes = {**sizes,'pair':filled}
+    return Retrieval(edition.number,edition.stamp,finished,len(visible_rows),sizes,group_trace)
